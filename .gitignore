@@ -52,6 +52,8 @@ coverage.xml
 
 # Django stuff:
 staticfiles/
+*.sqlite3
+*.db
 
 # Sphinx documentation
 docs/_build/
