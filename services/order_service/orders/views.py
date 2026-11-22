@@ -64,6 +64,7 @@ class OrderListCreateApiView(APIView):
                     "quantity": p_qty,
                     "name": stock_data["name"],
                     "price": Decimal(str(stock_data["price"])),
+                    "cost_price": Decimal(str(stock_data.get("cost_price", "0.00"))),
                 })
         except ProductServiceError as e:
             return Response(
@@ -95,6 +96,7 @@ class OrderListCreateApiView(APIView):
                         product_id=p["product_id"],
                         product_name=p["name"],
                         unit_price=p["price"],
+                        unit_cost=p["cost_price"],
                         quantity=p["quantity"],
                     )
 
@@ -253,6 +255,7 @@ class OrderItemListCreateApiView(APIView):
                 product_id=product_id,
                 product_name=stock_data["name"],
                 unit_price=Decimal(str(stock_data["price"])),
+                unit_cost=Decimal(str(stock_data.get("cost_price", "0.00"))),
                 quantity=quantity,
             )
 

@@ -11,12 +11,13 @@ class OrderItemSerializer(serializers.ModelSerializer):
             "product_id",
             "product_name",
             "unit_price",
+            "unit_cost",
             "quantity",
             "subtotal",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "product_name", "unit_price", "subtotal", "created_at", "updated_at"]
+        read_only_fields = ["id", "product_name", "unit_price", "unit_cost", "subtotal", "created_at", "updated_at"]
 
 
 class OrderItemCreateInputSerializer(serializers.Serializer):

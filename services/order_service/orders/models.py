@@ -122,6 +122,13 @@ class OrderItem(models.Model):
         validators=[MinValueValidator(Decimal("0.00"))],
         verbose_name="Đơn giá lúc mua (VNĐ)",
     )
+    unit_cost = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+        verbose_name="Giá vốn lúc mua (VNĐ)",
+    )
     quantity = models.PositiveIntegerField(
         default=1,
         validators=[MinValueValidator(1)],
