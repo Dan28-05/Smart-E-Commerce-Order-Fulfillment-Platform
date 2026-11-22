@@ -10,9 +10,11 @@ import requests
 
 PRODUCT_SERVICE_PORT = 8001
 ORDER_SERVICE_PORT = 8002
+REPORT_SERVICE_PORT = 8003
 
 PRODUCT_URL = f"http://127.0.0.1:{PRODUCT_SERVICE_PORT}"
 ORDER_URL = f"http://127.0.0.1:{ORDER_SERVICE_PORT}"
+REPORT_URL = f"http://127.0.0.1:{REPORT_SERVICE_PORT}"
 
 def wait_for_service(url, name, max_retries=15):
     print(f"⏳ Đang chờ {name} khởi động tại {url}...")
@@ -31,6 +33,7 @@ def run_integration_test():
     base_dir = os.path.dirname(os.path.abspath(__file__))
     product_dir = os.path.join(base_dir, "product_service")
     order_dir = os.path.join(base_dir, "order_service")
+    report_dir = os.path.join(base_dir, "report_service")
 
     # Khởi động Product Service (Port 8001)
     print("🚀 Đang khởi chạy Product Service trên cổng 8001...")
@@ -50,10 +53,21 @@ def run_integration_test():
         stderr=subprocess.PIPE,
     )
 
+    # Khởi động Report Service (Port 8003)
+    print("🚀 Đang khởi chạy Report Service trên cổng 8003...")
+    r_proc = subprocess.Popen(
+        [sys.executable, "manage.py", "runserver", str(REPORT_SERVICE_PORT), "--noreload"],
+        cwd=report_dir,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
     try:
         if not wait_for_service(PRODUCT_URL, "Product Service"):
             return False
         if not wait_for_service(ORDER_URL, "Order Service"):
+            return False
+        if not wait_for_service(REPORT_URL, "Report Service"):
             return False
 
         print("\n=======================================================")
@@ -204,6 +218,37 @@ def run_integration_test():
         print(f"  ✅ Hủy đơn hàng #{order2_id} thành công!")
         print(f"  ✅ Tồn kho SP 1 tự động hoàn lại: {p1_after_o2} -> {p1_after_cancel} (+1)")
 
+        # 12. Kiểm tra Dịch vụ Báo cáo (Report Service - Port 8003)
+        print("\n1️⃣2️⃣ [Report Service] Thống kê tồn kho, đã bán, doanh thu, chi phí, lợi nhuận...")
+        sum_resp = requests.get(f"{REPORT_URL}/api/reports/summary/")
+        assert sum_resp.status_code == 200, f"Lỗi summary report: {sum_resp.text}"
+        summary = sum_resp.json()
+        assert float(summary["total_revenue"]) > 0
+        assert float(summary["total_cost"]) > 0
+        assert float(summary["total_profit"]) == float(summary["total_revenue"]) - float(summary["total_cost"])
+        print(
+            f"  ✅ Báo cáo tổng hợp: Tồn kho={summary['total_stock_quantity']}, "
+            f"Đã bán={summary['total_sold_quantity']}, "
+            f"Doanh thu={float(summary['total_revenue']):,.0f} đ, "
+            f"Chi phí={float(summary['total_cost']):,.0f} đ, "
+            f"Lợi nhuận={float(summary['total_profit']):,.0f} đ"
+        )
+
+        prod_rep = requests.get(f"{REPORT_URL}/api/reports/products/")
+        assert prod_rep.status_code == 200
+        print(f"  ✅ Báo cáo theo sản phẩm: {len(prod_rep.json()['products'])} sản phẩm")
+
+        ord_rep = requests.get(f"{REPORT_URL}/api/reports/orders/")
+        assert ord_rep.status_code == 200
+        print(f"  ✅ Báo cáo theo đơn hàng: {len(ord_rep.json()['orders'])} đơn hàng hợp lệ")
+
+        snap_resp = requests.post(
+            f"{REPORT_URL}/api/reports/snapshots/generate/",
+            json={"report_type": "SUMMARY"},
+        )
+        assert snap_resp.status_code == 201, f"Lỗi lưu snapshot: {snap_resp.text}"
+        print(f"  ✅ Đã lưu bản chụp báo cáo vào report_db.sqlite3: {snap_resp.json()['report_code']}")
+
         print("\n=======================================================")
         print("🎉 TẤT CẢ CÁC BƯỚC KIỂM THỬ TÍCH HỢP SOA ĐÃ VƯỢT QUA 100%!")
         print("=======================================================\n")
@@ -213,13 +258,16 @@ def run_integration_test():
         print("🛑 Đang dừng các service...")
         p_proc.terminate()
         o_proc.terminate()
+        r_proc.terminate()
         try:
             p_proc.wait(timeout=3)
             o_proc.wait(timeout=3)
+            r_proc.wait(timeout=3)
         except Exception:
             p_proc.kill()
             o_proc.kill()
-        print("✅ Đã giải phóng cổng 8001 và 8002.")
+            r_proc.kill()
+        print("✅ Đã giải phóng cổng 8001, 8002 và 8003.")
 
 if __name__ == "__main__":
     success = run_integration_test()

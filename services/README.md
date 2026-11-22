@@ -12,8 +12,9 @@ Hệ thống được thiết kế và triển khai tuân thủ nghiêm ngặt t
 
 | Dịch vụ | Cổng mạng (Port) | Cơ sở dữ liệu | Vai trò chính |
 | :--- | :---: | :--- | :--- |
-| **Product Service** (Dịch vụ Quản lý Sản phẩm) | `8001` | `product_service/product_db.sqlite3` | Quản lý danh mục sản phẩm, giá bán, số lượng tồn kho; cung cấp API kiểm tra tồn kho, trừ tồn kho và hoàn kho. |
+| **Product Service** (Dịch vụ Quản lý Sản phẩm) | `8001` | `product_service/product_db.sqlite3` | Quản lý danh mục sản phẩm, giá bán, giá vốn, số lượng tồn kho; cung cấp API kiểm tra tồn kho, trừ tồn kho và hoàn kho. |
 | **Order Service** (Dịch vụ Quản lý Đơn hàng) | `8002` | `order_service/order_db.sqlite3` | Quản lý đơn hàng và các mặt hàng trong đơn; tự động gọi Product Service qua HTTP để kiểm tra tồn kho trước khi đặt/sửa/xóa sản phẩm, cập nhật trạng thái đơn hàng. |
+| **Report Service** (Dịch vụ Báo cáo Thống kê) | `8003` | `report_service/report_db.sqlite3` | Tổng hợp thống kê số lượng hàng tồn, hàng bán được, doanh thu, chi phí, lợi nhuận (báo cáo theo sản phẩm & theo đơn hàng) và lưu lịch sử bản chụp báo cáo. |
 
 ---
 
@@ -78,6 +79,14 @@ Hệ thống được thiết kế và triển khai tuân thủ nghiêm ngặt t
 - `PUT/PATCH /api/orders/<id>/items/<item_id>/`: Cập nhật số lượng sản phẩm (điều chỉnh tồn kho)
 - `DELETE /api/orders/<id>/items/<item_id>/`: Xóa sản phẩm khỏi đơn (hoàn kho)
 
+### 📊 Report Service (Port 8003)
+- `GET /api/reports/summary/`: Báo cáo tổng hợp (số lượng hàng tồn, hàng bán được, doanh thu, chi phí, lợi nhuận, tỷ suất lợi nhuận)
+- `GET /api/reports/products/`: Báo cáo chi tiết theo từng sản phẩm (hỗ trợ `?product_id=X`, `?status=DELIVERED`)
+- `GET /api/reports/orders/`: Báo cáo chi tiết theo từng đơn hàng (hỗ trợ `?order_id=X`, `?status=DELIVERED`)
+- `GET /api/reports/snapshots/`: Xem danh sách các bản chụp báo cáo đã lưu trong `report_db.sqlite3`
+- `POST /api/reports/snapshots/generate/`: Tạo và lưu bản chụp báo cáo (`{"report_type": "SUMMARY" | "BY_PRODUCT" | "BY_ORDER"}`)
+- `GET/DELETE /api/reports/snapshots/<id>/`: Xem chi tiết hoặc xóa bản lưu báo cáo
+
 ---
 
 ## 4. Hướng dẫn Khởi Chạy & Kiểm Thử
@@ -88,13 +97,13 @@ python services/seed_data.py
 ```
 
 ### Bước 2: Chạy kiểm thử tích hợp tự động (End-to-End SOA Test)
-Script sẽ tự động khởi chạy cả 2 server trên cổng 8001 và 8002, gửi các HTTP request thực tế qua mạng để kiểm chứng toàn bộ luồng tích hợp:
+Script sẽ tự động khởi chạy cả 3 server trên cổng 8001, 8002 và 8003, gửi các HTTP request thực tế qua mạng để kiểm chứng toàn bộ luồng tích hợp:
 ```bash
 python services/test_soa_integration.py
 ```
 
 ### Bước 3: Khởi chạy thủ công các service
-Mở 2 cửa sổ terminal riêng biệt:
+Mở 3 cửa sổ terminal riêng biệt:
 
 **Terminal 1 (Product Service):**
 ```bash
@@ -106,6 +115,12 @@ python manage.py runserver 8001
 ```bash
 cd services/order_service
 python manage.py runserver 8002
+```
+
+**Terminal 3 (Report Service):**
+```bash
+cd services/report_service
+python manage.py runserver 8003
 ```
 
 Hoặc chạy nhanh bằng file script có sẵn:
