@@ -30,6 +30,13 @@ class Product(models.Model):
         validators=[MinValueValidator(Decimal("0.00"))],
         verbose_name="Đơn giá (VNĐ)"
     )
+    cost_price = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        validators=[MinValueValidator(Decimal("0.00"))],
+        verbose_name="Giá vốn / Chi phí nhập (VNĐ)"
+    )
     stock_quantity = models.PositiveIntegerField(
         default=0,
         verbose_name="Số lượng tồn kho"

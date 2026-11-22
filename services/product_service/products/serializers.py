@@ -10,6 +10,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "sku",
             "description",
             "price",
+            "cost_price",
             "stock_quantity",
             "is_active",
             "created_at",
@@ -37,6 +38,7 @@ class StockCheckResponseSerializer(serializers.Serializer):
     name = serializers.CharField()
     sku = serializers.CharField()
     price = serializers.DecimalField(max_digits=12, decimal_places=2)
+    cost_price = serializers.DecimalField(max_digits=12, decimal_places=2)
     requested_quantity = serializers.IntegerField()
     current_stock = serializers.IntegerField()
     is_available = serializers.BooleanField()

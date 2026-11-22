@@ -63,6 +63,7 @@ class ProductViewSet(viewsets.ModelViewSet):
             "name": product.name,
             "sku": product.sku,
             "price": product.price,
+            "cost_price": product.cost_price,
             "requested_quantity": quantity,
             "current_stock": product.stock_quantity,
             "is_available": is_available,
