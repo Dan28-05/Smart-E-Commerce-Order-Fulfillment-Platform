@@ -1,4 +1,5 @@
 from django.db import transaction
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -29,6 +30,34 @@ class ProductViewSet(viewsets.ModelViewSet):
                 queryset = queryset.filter(is_active=False)
         return queryset
 
+    @extend_schema(
+        summary="Cập nhật sản phẩm (hỗ trợ cập nhật riêng stock_quantity)",
+        description=(
+            "Cho phép cập nhật toàn bộ thông tin sản phẩm hoặc chỉ gửi "
+            '{"stock_quantity": <số lượng còn lại>} sau khi khách đặt hàng.'
+        ),
+        request=ProductSerializer,
+        responses=ProductSerializer,
+    )
+    def update(self, request, *args, **kwargs):
+        # Cho phép PUT nhận partial payload (vd: chỉ gửi {"stock_quantity": 8})
+        # để hỗ trợ trực tiếp quy trình PUT /products/:id cập nhật lại số lượng tồn kho.
+        kwargs["partial"] = True
+        return super().update(request, *args, **kwargs)
+
+    @extend_schema(
+        summary="Kiểm tra tồn kho sản phẩm",
+        parameters=[
+            OpenApiParameter(
+                name="quantity",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Số lượng cần kiểm tra (mặc định 1)",
+                required=False,
+            )
+        ],
+        responses=StockCheckResponseSerializer,
+    )
     @action(detail=True, methods=["get"], url_path="check-stock")
     def check_stock(self, request, pk=None):
         """
@@ -72,6 +101,10 @@ class ProductViewSet(viewsets.ModelViewSet):
         serializer = StockCheckResponseSerializer(response_data)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
+    @extend_schema(
+        summary="Trừ số lượng tồn kho",
+        request=QuantityOperationSerializer,
+    )
     @action(detail=True, methods=["post"], url_path="reduce-stock")
     def reduce_stock(self, request, pk=None):
         """
@@ -123,6 +156,10 @@ class ProductViewSet(viewsets.ModelViewSet):
             status=status.HTTP_200_OK,
         )
 
+    @extend_schema(
+        summary="Hoàn trả số lượng tồn kho",
+        request=QuantityOperationSerializer,
+    )
     @action(detail=True, methods=["post"], url_path="restore-stock")
     def restore_stock(self, request, pk=None):
         """
