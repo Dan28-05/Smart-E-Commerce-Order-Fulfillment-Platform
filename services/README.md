@@ -10,11 +10,32 @@ Hệ thống được thiết kế và triển khai tuân thủ nghiêm ngặt t
 
 ## 1. Tổng quan Kiến Trúc và Các Dịch Vụ
 
-| Dịch vụ | Cổng mạng (Port) | Cơ sở dữ liệu | Vai trò chính |
-| :--- | :---: | :--- | :--- |
-| **Product Service** (Dịch vụ Quản lý Sản phẩm) | `8001` | `product_service/product_db.sqlite3` | Quản lý danh mục sản phẩm, giá bán, giá vốn, số lượng tồn kho; cung cấp API kiểm tra tồn kho, trừ tồn kho và hoàn kho. |
-| **Order Service** (Dịch vụ Quản lý Đơn hàng) | `8002` | `order_service/order_db.sqlite3` | Quản lý đơn hàng và các mặt hàng trong đơn; tự động gọi Product Service qua HTTP để kiểm tra tồn kho trước khi đặt/sửa/xóa sản phẩm, cập nhật trạng thái đơn hàng. |
-| **Report Service** (Dịch vụ Báo cáo Thống kê) | `8003` | `report_service/report_db.sqlite3` | Tổng hợp thống kê số lượng hàng tồn, hàng bán được, doanh thu, chi phí, lợi nhuận (báo cáo theo sản phẩm & theo đơn hàng) và lưu lịch sử bản chụp báo cáo. |
+| Dịch vụ | Cổng mạng (Port) | Cơ sở dữ liệu | Swagger UI | Vai trò chính |
+| :--- | :---: | :--- | :--- | :--- |
+| **Web Client (SOA Sales Portal)** | `8000` | *(Stateless UI)* | — | Giao diện mua hàng, giỏ hàng, thanh toán/vận chuyển, lập báo cáo, biểu đồ thống kê & Nhật ký API trực tiếp (`services/client_app/`). |
+| **Product Service** (Dịch vụ Quản lý Sản phẩm) | `8001` | `product_service/product_db.sqlite3` | `http://localhost:8001/swagger/` | Quản lý danh mục sản phẩm, giá bán, giá vốn, số lượng tồn kho (`GET /products`, `PUT /products/:id` và `/api/products/`). |
+| **Order Service** (Dịch vụ Quản lý Đơn hàng) | `8002` | `order_service/order_db.sqlite3` | `http://localhost:8002/swagger/` | Quản lý đơn hàng và sản phẩm trong đơn (`POST /orders`, `POST /order_items`, `PUT /orders/:id` với `status: "completed"` và `/api/orders/`). |
+| **Report Service** (Dịch vụ Báo cáo Thống kê) | `8003` | `report_service/report_db.sqlite3` | `http://localhost:8003/swagger/` | Tạo và thống kê báo cáo đơn hàng & sản phẩm (`POST/GET /reports/orders`, `/reports/orders/:id`, `POST/GET /reports/products`, `/reports/products/:id`). |
+
+---
+
+## 1.5. Quy trình Bán hàng Chuẩn (Sales Workflow APIs)
+
+Hệ thống hỗ trợ đầy đủ 5 bước quy trình bán hàng qua Postman, Swagger UI hoặc trực tiếp trên Web Client (`http://localhost:8000/`):
+
+1. **Chọn sản phẩm**: `GET http://localhost:8001/products`
+2. **Tạo đơn hàng & Cập nhật kho**:
+   - `POST http://localhost:8002/orders` — `{"customer_name": "...", "customer_email": "..."}`
+   - `POST http://localhost:8002/order_items` — `{"order_id": 1, "items": [{"product_id": 1, "quantity": 2, "unit_price": 29990000}]}` (hỗ trợ cả single object)
+   - `PUT http://localhost:8001/products/:id` — `{"stock_quantity": <số_lượng_còn_lại>}`
+3. **Cập nhật trạng thái sau thanh toán & vận chuyển**:
+   - `PUT http://localhost:8002/orders/:id` — `{"status": "completed"}`
+4. **Tạo báo cáo đơn hàng và sản phẩm**:
+   - `POST http://localhost:8003/reports/orders` — danh sách `{product_id, total_sold, revenue, cost}` (có thể kèm `order_id`, `order_code`, `customer_name`, `customer_email`)
+   - `POST http://localhost:8003/reports/products` — danh sách `{product_id, total_sold, revenue, cost}`
+5. **Thống kê bán hàng**:
+   - `GET http://localhost:8003/reports/orders` & `GET http://localhost:8003/reports/orders/:id`
+   - `GET http://localhost:8003/reports/products` & `GET http://localhost:8003/reports/products/:id`
 
 ---
 
@@ -97,32 +118,42 @@ python services/seed_data.py
 ```
 
 ### Bước 2: Chạy kiểm thử tích hợp tự động (End-to-End SOA Test)
-Script sẽ tự động khởi chạy cả 3 server trên cổng 8001, 8002 và 8003, gửi các HTTP request thực tế qua mạng để kiểm chứng toàn bộ luồng tích hợp:
+Kiểm thử toàn bộ quy trình bán hàng mới (5 bước + Swagger UI + CORS):
+```bash
+python services/test_sales_workflow.py
+```
+
+Kiểm thử tương thích ngược toàn bộ API `/api/...` cũ:
 ```bash
 python services/test_soa_integration.py
 ```
 
-### Bước 3: Khởi chạy thủ công các service
-Mở 3 cửa sổ terminal riêng biệt:
+### Bước 3: Khởi chạy hệ thống & Web Client
+Chạy nhanh cả 3 service + Web Client (`http://localhost:8000/`) bằng script:
+- Windows PowerShell: `./services/run_services.ps1`
+- Windows CMD: `services\run_services.bat`
 
-**Terminal 1 (Product Service):**
+Hoặc mở 4 terminal riêng biệt:
+
+**Terminal 1 (Product Service - 8001):**
 ```bash
 cd services/product_service
 python manage.py runserver 8001
 ```
 
-**Terminal 2 (Order Service):**
+**Terminal 2 (Order Service - 8002):**
 ```bash
 cd services/order_service
 python manage.py runserver 8002
 ```
 
-**Terminal 3 (Report Service):**
+**Terminal 3 (Report Service - 8003):**
 ```bash
 cd services/report_service
 python manage.py runserver 8003
 ```
 
-Hoặc chạy nhanh bằng file script có sẵn:
-- Windows PowerShell: `./services/run_services.ps1`
-- Windows CMD: `services\run_services.bat`
+**Terminal 4 (Sales Workflow Web Client - 8000):**
+```bash
+python services/client_app/server.py --port 8000
+```
