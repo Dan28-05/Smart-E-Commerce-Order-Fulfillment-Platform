@@ -10,7 +10,19 @@ class OrderStatus(models.TextChoices):
     PROCESSING = "PROCESSING", "Đang xử lý"
     SHIPPED = "SHIPPED", "Đang giao hàng"
     DELIVERED = "DELIVERED", "Đã giao hàng"
+    COMPLETED = "COMPLETED", "Hoàn thành"
     CANCELLED = "CANCELLED", "Đã hủy"
+
+
+class PaymentStatus(models.TextChoices):
+    UNPAID = "UNPAID", "Chưa thanh toán"
+    PAID = "PAID", "Đã thanh toán"
+
+
+class ShippingStatus(models.TextChoices):
+    PENDING = "PENDING", "Chờ vận chuyển"
+    SHIPPING = "SHIPPING", "Đang vận chuyển"
+    DELIVERED = "DELIVERED", "Đã giao thành công"
 
 
 def generate_unique_order_code() -> str:
@@ -42,9 +54,13 @@ class Order(models.Model):
     )
     customer_phone = models.CharField(
         max_length=32,
+        blank=True,
+        default="",
         verbose_name="Số điện thoại",
     )
     shipping_address = models.TextField(
+        blank=True,
+        default="",
         verbose_name="Địa chỉ nhận hàng",
     )
     status = models.CharField(
@@ -53,6 +69,18 @@ class Order(models.Model):
         default=OrderStatus.PENDING,
         db_index=True,
         verbose_name="Trạng thái đơn hàng",
+    )
+    payment_status = models.CharField(
+        max_length=32,
+        choices=PaymentStatus.choices,
+        default=PaymentStatus.UNPAID,
+        verbose_name="Trạng thái thanh toán",
+    )
+    shipping_status = models.CharField(
+        max_length=32,
+        choices=ShippingStatus.choices,
+        default=ShippingStatus.PENDING,
+        verbose_name="Trạng thái vận chuyển",
     )
     total_amount = models.DecimalField(
         max_digits=14,

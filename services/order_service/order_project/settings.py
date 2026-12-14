@@ -16,12 +16,15 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "corsheaders",
     "rest_framework",
+    "drf_spectacular",
     "orders",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -29,6 +32,8 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+CORS_ALLOW_ALL_ORIGINS = True
 
 ROOT_URLCONF = "order_project.urls"
 
@@ -78,6 +83,20 @@ REST_FRAMEWORK = {
         "rest_framework.renderers.JSONRenderer",
         "rest_framework.renderers.BrowsableAPIRenderer",
     ],
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Order Service API (Port 8002)",
+    "DESCRIPTION": (
+        "Dịch vụ Quản lý Đơn hàng theo kiến trúc SOA. "
+        "Hỗ trợ tạo đơn (POST /orders), thêm sản phẩm vào đơn (POST /order_items), "
+        'cập nhật trạng thái hoàn tất thanh toán & vận chuyển (PUT /orders/{id} với status="completed"), '
+        "và giữ nguyên bộ API /api/orders/ cũ."
+    ),
+    "VERSION": "1.1.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "PREPROCESSING_HOOKS": ["order_project.urls.filter_duplicate_schema_endpoints"],
 }
 
 # SOA Service Integration: Address of Product Management Service
