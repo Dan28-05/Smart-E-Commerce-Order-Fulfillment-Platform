@@ -16,12 +16,15 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "corsheaders",
     "rest_framework",
+    "drf_spectacular",
     "reports",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -29,6 +32,8 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+CORS_ALLOW_ALL_ORIGINS = True
 
 ROOT_URLCONF = "report_project.urls"
 
@@ -78,6 +83,20 @@ REST_FRAMEWORK = {
         "rest_framework.renderers.JSONRenderer",
         "rest_framework.renderers.BrowsableAPIRenderer",
     ],
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Report & Analytics Service API (Port 8003)",
+    "DESCRIPTION": (
+        "Dịch vụ Báo cáo Thống kê theo kiến trúc SOA. "
+        "Hỗ trợ tạo và tra cứu báo cáo đơn hàng (POST/GET /reports/orders, GET /reports/orders/{id}) "
+        "và báo cáo sản phẩm (POST/GET /reports/products, GET /reports/products/{id}), "
+        "đồng thời giữ nguyên các endpoint tổng hợp /api/reports/ cũ."
+    ),
+    "VERSION": "1.1.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "PREPROCESSING_HOOKS": ["report_project.urls.filter_duplicate_schema_endpoints"],
 }
 
 # SOA Service Integration URLs
