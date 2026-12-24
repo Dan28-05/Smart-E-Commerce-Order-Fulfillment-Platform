@@ -36,6 +36,63 @@ def wait_for_service(url: str, name: str, max_retries: int = 20) -> bool:
     return False
 
 
+def check_coordinated_checkout(products):
+    """Kiểm tra checkout qua Order Service và hoàn kho qua HTTP thật."""
+    url = f"{ORDER_URL}/api/orders/"
+    payload = {
+        "customer_name": "Khách kiểm thử checkout SOA",
+        "customer_email": "checkout-soa@example.com",
+    }
+
+    def stock(product_id):
+        response = requests.get(f"{PRODUCT_URL}/products/{product_id}", timeout=5)
+        assert response.status_code == 200, response.text
+        return response.json()["stock_quantity"]
+
+    items = [{"product_id": p["id"], "quantity": 1} for p in products]
+    created = requests.post(url, json={**payload, "items": items}, timeout=10)
+    assert created.status_code == 201, created.text
+    order = created.json()
+    try:
+        assert order["status"] == "PENDING"
+        assert [(item["product_id"], item["quantity"]) for item in order["items"]] == [
+            (item["product_id"], item["quantity"]) for item in items
+        ]
+        assert Decimal(order["total_amount"]) == sum(Decimal(p["price"]) for p in products)
+        for product in products:
+            assert stock(product["id"]) == product["stock_quantity"] - 1
+    finally:
+        deleted = requests.delete(f"{url}{order['id']}/", timeout=10)
+        assert deleted.status_code == 200, deleted.text
+
+    for product in products:
+        assert stock(product["id"]) == product["stock_quantity"]
+    print("  [OK] POST /api/orders/ tạo đủ mặt hàng, tính giá và trừ tồn kho đúng một lần")
+
+    product = products[0]
+    before = requests.get(url, timeout=5)
+    assert before.status_code == 200, before.text
+    # Mỗi dòng đủ kho khi kiểm tra riêng. Dòng thứ hai bị từ chối sau khi dòng đầu đã trừ kho.
+    rejected = requests.post(
+        url,
+        json={
+            **payload,
+            "items": [
+                {"product_id": product["id"], "quantity": 1},
+                {"product_id": product["id"], "quantity": product["stock_quantity"]},
+            ],
+        },
+        timeout=10,
+    )
+    assert rejected.status_code == 400, rejected.text
+    assert "Không đủ tồn kho" in rejected.json()["error"], rejected.text
+    assert stock(product["id"]) == product["stock_quantity"], "Tồn kho chưa được hoàn sau lỗi"
+    after = requests.get(url, timeout=5)
+    assert after.status_code == 200, after.text
+    assert {order["id"] for order in after.json()} == {order["id"] for order in before.json()}
+    print("  [OK] Hết kho sau khi đã trừ một phần: hoàn kho và không lưu đơn lỗi")
+
+
 def run_workflow_test() -> bool:
     report_session = requests.Session()
     token = os.environ.get("REPORT_ACCESS_TOKEN")
@@ -95,6 +152,8 @@ def run_workflow_test() -> bool:
         p2_stock_before = p2["stock_quantity"]
         assert p1_stock_before >= 2 and p2_stock_before >= 1, "Tồn kho mẫu không đủ để test"
         print(f"  [OK] Chọn SP1 #{p1['id']} ({p1['name']}, tồn={p1_stock_before}) & SP2 #{p2['id']} ({p2['name']}, tồn={p2_stock_before})")
+        print("\n[Checkout SOA] Kiểm tra đặt hàng một lần trước luồng demo...")
+        check_coordinated_checkout((p1, p2))
 
         # 2a. Bước 2: Tạo đơn hàng (POST /orders) chỉ với customer_name & customer_email
         print("\n[2a] POST localhost:8002/orders ...")
