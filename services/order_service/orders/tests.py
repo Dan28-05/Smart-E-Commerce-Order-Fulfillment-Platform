@@ -1,5 +1,6 @@
 from decimal import Decimal
 from unittest.mock import patch, MagicMock
+from django.db import IntegrityError
 from django.test import TestCase
 from rest_framework.test import APIClient
 from rest_framework import status
@@ -65,6 +66,47 @@ class OrderServiceUnitTests(TestCase):
         resp = self.client.post("/api/orders/", payload, format="json")
         self.assertEqual(resp.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn("Không đủ tồn kho", resp.data["error"])
+
+    @patch("orders.views.ProductServiceClient")
+    def test_create_order_restores_stock_when_item_write_fails(self, mock_client_class):
+        product_service = mock_client_class.return_value
+        product_service.check_stock.return_value = {"name": "Màn hình", "price": "500.00"}
+        with patch("orders.views.OrderItem.objects.create", side_effect=IntegrityError("write failed")):
+            with self.assertLogs("orders.views", level="ERROR"):
+                response = self.client.post(
+                    "/api/orders/",
+                    {
+                        "customer_name": "Khách kiểm thử",
+                        "customer_email": "checkout@example.com",
+                        "items": [{"product_id": 11, "quantity": 2}],
+                    },
+                    format="json",
+                )
+        self.assertEqual(response.status_code, 500)
+        product_service.reduce_stock.assert_called_once_with(11, 2)
+        product_service.restore_stock.assert_called_once_with(11, 2)
+        self.assertFalse(Order.objects.filter(customer_email="checkout@example.com").exists())
+
+    @patch("orders.views.ProductServiceClient")
+    def test_create_order_restores_only_confirmed_reductions(self, mock_client_class):
+        product_service = mock_client_class.return_value
+        product_service.check_stock.return_value = {"name": "Màn hình", "price": "500.00"}
+        product_service.reduce_stock.side_effect = [
+            {"success": True},
+            ProductServiceError("Không đủ tồn kho", status_code=400),
+        ]
+        response = self.client.post(
+            "/api/orders/",
+            {
+                "customer_name": "Khách kiểm thử",
+                "customer_email": "checkout@example.com",
+                "items": [{"product_id": 11, "quantity": 2}, {"product_id": 12, "quantity": 1}],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        product_service.restore_stock.assert_called_once_with(11, 2)
+        self.assertFalse(Order.objects.filter(customer_email="checkout@example.com").exists())
 
     @patch("orders.views.ProductServiceClient")
     def test_add_item_to_order(self, MockClientClass):

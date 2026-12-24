@@ -1,3 +1,4 @@
+import logging
 from decimal import Decimal
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -20,6 +21,9 @@ from orders.serializers import (
     StandaloneOrderItemEntrySerializer,
     StandaloneOrderItemsCreateSerializer,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class OrderListCreateApiView(APIView):
@@ -63,10 +67,11 @@ class OrderListCreateApiView(APIView):
         responses={201: OrderSerializer},
         examples=[
             OpenApiExample(
-                "Tạo đơn theo quy trình bán hàng",
+                "Tạo đơn và trừ kho qua Order Service",
                 value={
                     "customer_name": "Nguyễn Văn An",
                     "customer_email": "an.nguyen@example.com",
+                    "items": [{"product_id": 1, "quantity": 2}],
                 },
                 request_only=True,
             ),
@@ -130,14 +135,30 @@ class OrderListCreateApiView(APIView):
                 if verified_products:
                     order.recalculate_total()
 
-        except Exception as e:
-            for p_id, qty in reduced_items:
+        except Exception as exc:
+            failed_restores = []
+            for p_id, qty in reversed(reduced_items):
                 try:
                     client.restore_stock(p_id, qty)
                 except Exception:
-                    pass
+                    logger.exception("Không thể hoàn kho sau lỗi tạo đơn: product_id=%s quantity=%s", p_id, qty)
+                    failed_restores.append({"product_id": p_id, "quantity": qty})
+            if failed_restores:
+                return Response(
+                    {
+                        "error": "Tạo đơn thất bại và chưa hoàn kho được cho một số sản phẩm.",
+                        "failed_restores": failed_restores,
+                    },
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            if isinstance(exc, ProductServiceError):
+                return Response(
+                    {"error": f"Không thể tạo đơn hàng: {exc.message}"},
+                    status=exc.status_code,
+                )
+            logger.exception("Không thể lưu đơn hàng.")
             return Response(
-                {"error": f"Lỗi trong quá trình tạo đơn hàng: {str(e)}"},
+                {"error": "Không thể lưu đơn hàng."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
