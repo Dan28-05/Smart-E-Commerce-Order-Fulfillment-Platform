@@ -21,6 +21,10 @@ Hệ thống được thiết kế và triển khai tuân thủ nghiêm ngặt t
 
 ## 1.5. Quy trình Bán hàng Chuẩn (Sales Workflow APIs)
 
+Web Client mặc định gửi thông tin khách hàng và danh sách `{product_id, quantity}` trong một yêu cầu `POST /api/orders/`. Order Service lấy giá từ Product Service, trừ kho và lưu đơn trong giao dịch CSDL. Nếu tạo đơn lỗi, Order Service hoàn lại các lần trừ kho đã được Product Service xác nhận. Nếu Product Service báo lỗi khi hoàn kho, API trả `503` cùng danh sách sản phẩm chưa hoàn.
+
+Chọn **Demo bài 6 (gọi từng API)** ở giỏ hàng để chạy quy trình dưới đây từ Web Client.
+
 Hệ thống hỗ trợ đầy đủ 5 bước quy trình bán hàng qua Postman, Swagger UI hoặc trực tiếp trên Web Client (`http://localhost:8000/`):
 
 1. **Chọn sản phẩm**: `GET http://localhost:8001/products`

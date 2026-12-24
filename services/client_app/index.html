@@ -178,7 +178,7 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">Giỏ hàng &amp; Tạo đơn</h2>
-                <p class="card-sub">Quy trình 3 bước: <code>/orders</code> &rarr; <code>/order_items</code> &rarr; <code>PUT /products/:id</code></p>
+                <p class="card-sub">Order Service tạo đơn và cập nhật tồn kho qua <code>POST /api/orders/</code>.</p>
               </div>
               <button type="button" class="btn-link" id="btn-clear-cart">Xóa giỏ</button>
             </div>
@@ -238,6 +238,10 @@
                 <input type="text" id="shipping-address" name="shipping_address" placeholder="Số 1 Đại Cồ Việt, Hai Bà Trưng, Hà Nội" />
               </div>
 
+              <label for="checkout-demo-mode">
+                <input type="checkbox" id="checkout-demo-mode" />
+                Demo bài 6 (gọi từng API)
+              </label>
               <div id="checkout-progress" class="checkout-progress hidden" aria-live="polite"></div>
 
               <button type="submit" class="btn btn-primary btn-block" id="btn-submit-order">

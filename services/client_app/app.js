@@ -489,65 +489,37 @@
     successBox.classList.add("hidden");
     submitBtn.disabled = true;
 
-    const progress = [
+    const demoMode = document.getElementById("checkout-demo-mode").checked;
+    const cart = state.cart.map((item) => ({ ...item }));
+    const customer = {
+      customer_name: customerName,
+      customer_email: customerEmail,
+      customer_phone: customerPhone,
+      shipping_address: shippingAddress,
+      notes,
+    };
+    const progress = demoMode ? [
       { label: "1. POST :8002/orders — Tạo đơn hàng", status: "running" },
       { label: "2. POST :8002/order_items — Thêm sản phẩm vào đơn", status: "pending" },
-      { label: `3. PUT :8001/products/:id — Cập nhật tồn kho (${state.cart.length} SP)`, status: "pending" },
+      { label: `3. PUT :8001/products/:id — Cập nhật tồn kho (${cart.length} SP)`, status: "pending" },
+    ] : [
+      { label: "POST :8002/api/orders/ — Tạo đơn và cập nhật tồn kho", status: "running" },
     ];
     renderCheckoutProgress(progress);
 
     try {
-      // Bước 2.1: Tạo đơn hàng qua Order Service (POST /orders)
-      const createdOrder = await apiCall(
-        "POST",
-        `${state.config.orderUrl}/orders`,
-        {
-          customer_name: customerName,
-          customer_email: customerEmail,
-          customer_phone: customerPhone,
-          shipping_address: shippingAddress,
-          notes,
-        },
-        "Bước 2.1: Tạo đơn hàng mới"
-      );
-      progress[0].status = "done";
-      progress[1].status = "running";
-      renderCheckoutProgress(progress);
-
-      // Bước 2.2: Thêm sản phẩm của đơn hàng (POST /order_items)
-      const itemsPayload = {
-        order_id: createdOrder.id,
-        items: state.cart.map((item) => ({
-          product_id: item.product_id,
-          quantity: item.quantity,
-          unit_price: item.unit_price,
-          unit_cost: item.unit_cost,
-          product_name: item.name,
-        })),
-      };
-      const itemsResp = await apiCall(
-        "POST",
-        `${state.config.orderUrl}/order_items`,
-        itemsPayload,
-        "Bước 2.2: Thêm sản phẩm vào đơn hàng"
-      );
-      progress[1].status = "done";
-      progress[2].status = "running";
-      renderCheckoutProgress(progress);
-
-      // Bước 2.3: Cập nhật lại số lượng sản phẩm trên Product Service (PUT /products/:id)
-      for (const item of state.cart) {
-        const latestProd = state.products.find((p) => p.id === item.product_id);
-        const currentStock = latestProd ? Number(latestProd.stock_quantity) : item.stock_quantity;
-        const newStock = Math.max(0, currentStock - item.quantity);
-        await apiCall(
-          "PUT",
-          `${state.config.productUrl}/products/${item.product_id}`,
-          { stock_quantity: newStock },
-          `Bước 2.3: Cập nhật tồn kho SP #${item.product_id} (${currentStock} → ${newStock})`
+      const createdOrder = demoMode
+        ? await createDemoOrder(customer, cart, progress)
+        : await apiCall(
+          "POST",
+          `${state.config.orderUrl}/api/orders/`,
+          {
+            ...customer,
+            items: cart.map(({ product_id, quantity }) => ({ product_id, quantity })),
+          },
+          "Tạo đơn và cập nhật tồn kho qua Order Service"
         );
-      }
-      progress[2].status = "done";
+      progress[progress.length - 1].status = "done";
       renderCheckoutProgress(progress);
 
       // Reset giỏ hàng & tải lại tồn kho mới nhất
@@ -558,7 +530,7 @@
       successBox.innerHTML = `
         <div>
           <strong>Đặt hàng thành công!</strong> Mã đơn: <code class="mono">${escapeHtml(createdOrder.order_code)}</code>
-          (ID: #${createdOrder.id}) &bull; Tổng tiền: <strong>${formatVND(itemsResp.order_total)}</strong>
+          (ID: #${createdOrder.id}) &bull; Tổng tiền: <strong>${formatVND(createdOrder.total_amount)}</strong>
         </div>
         <div>
           <button type="button" class="btn btn-success btn-sm" id="btn-go-orders-after-checkout">
@@ -579,6 +551,41 @@
     } finally {
       submitBtn.disabled = false;
     }
+  }
+
+  async function createDemoOrder(customer, cart, progress) {
+    const order = await apiCall("POST", `${state.config.orderUrl}/orders`, customer, "Bước 2.1: Tạo đơn hàng mới");
+    progress[0].status = "done";
+    progress[1].status = "running";
+    renderCheckoutProgress(progress);
+
+    const result = await apiCall(
+      "POST",
+      `${state.config.orderUrl}/order_items`,
+      {
+        order_id: order.id,
+        items: cart.map(({ product_id, quantity, unit_price, unit_cost, name }) => ({
+          product_id, quantity, unit_price, unit_cost, product_name: name,
+        })),
+      },
+      "Bước 2.2: Thêm sản phẩm vào đơn hàng"
+    );
+    progress[1].status = "done";
+    progress[2].status = "running";
+    renderCheckoutProgress(progress);
+
+    for (const item of cart) {
+      const product = state.products.find((p) => p.id === item.product_id);
+      const currentStock = product ? Number(product.stock_quantity) : item.stock_quantity;
+      const newStock = Math.max(0, currentStock - item.quantity);
+      await apiCall(
+        "PUT",
+        `${state.config.productUrl}/products/${item.product_id}`,
+        { stock_quantity: newStock },
+        `Bước 2.3: Cập nhật tồn kho SP #${item.product_id} (${currentStock} → ${newStock})`
+      );
+    }
+    return { ...order, total_amount: result.order_total };
   }
 
   // ---------- TAB 2: Orders, Payment/Shipping & Report Creation ----------
