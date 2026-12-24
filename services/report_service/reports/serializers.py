@@ -43,6 +43,10 @@ class ReportItemInputSerializer(serializers.Serializer):
     sku = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
 
 
+class OrderReportSourceSerializer(serializers.Serializer):
+    order_id = serializers.IntegerField(min_value=1)
+
+
 class OrderReportCreateSerializer(serializers.Serializer):
     """
     Payload cho POST /reports/orders.
@@ -83,6 +87,7 @@ class ProductReportCreateSerializer(serializers.Serializer):
     Payload cho POST /reports/products.
     Hỗ trợ gửi {"items": [...]}, gửi 1 sản phẩm đơn lẻ, hoặc gửi raw JSON list trực tiếp.
     """
+    order_id = serializers.IntegerField(required=False, min_value=1)
     items = ReportItemInputSerializer(many=True, required=False)
     product_id = serializers.IntegerField(required=False, min_value=1)
     total_sold = serializers.IntegerField(required=False, min_value=1)

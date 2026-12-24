@@ -40,9 +40,9 @@ def service_root(request):
         "openapi_schema": "/api/schema/",
         "workflow_endpoints": {
             "order_reports_list_create": "/reports/orders (GET, POST)",
-            "order_report_detail": "/reports/orders/<id> (GET)",
+            "order_report_detail": "/reports/orders/<id> (GET, DELETE)",
             "product_reports_list_create": "/reports/products (GET, POST)",
-            "product_report_detail": "/reports/products/<id> (GET)",
+            "product_report_detail": "/reports/products/<id> (GET, DELETE)",
         },
         "legacy_api_endpoints": {
             "summary_report": "/api/reports/summary/",

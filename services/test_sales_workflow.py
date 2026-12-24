@@ -37,6 +37,12 @@ def wait_for_service(url: str, name: str, max_retries: int = 20) -> bool:
 
 
 def run_workflow_test() -> bool:
+    report_session = requests.Session()
+    token = os.environ.get("REPORT_ACCESS_TOKEN")
+    if not token:
+        print("[FAIL] Cần đặt REPORT_ACCESS_TOKEN bằng access token của dịch vụ bài 2.")
+        return False
+    report_session.headers["Authorization"] = f"Bearer {token}"
     base_dir = os.path.dirname(os.path.abspath(__file__))
     procs = [
         subprocess.Popen(
@@ -152,32 +158,18 @@ def run_workflow_test() -> bool:
         print(f"  [OK] Đơn #{order_id} đã chuyển -> status={st_data['status']}, payment={st_data['payment_status']}, shipping={st_data['shipping_status']}")
 
         # 4. Bước 4: Tạo báo cáo đơn hàng & báo cáo sản phẩm (POST /reports/orders & POST /reports/products)
-        report_items = [
-            {
-                "product_id": p1["id"],
-                "total_sold": qty1,
-                "revenue": str(unit_price1 * qty1),
-                "cost": str(cost_price1 * qty1),
-            },
-            {
-                "product_id": p2["id"],
-                "total_sold": qty2,
-                "revenue": str(unit_price2 * qty2),
-                "cost": str(cost_price2 * qty2),
-            },
-        ]
+        assert requests.get(f"{REPORT_URL}/reports/orders", timeout=5).status_code == 401
+        assert requests.get(
+            f"{REPORT_URL}/reports/orders",
+            headers={"Authorization": "Bearer invalid"},
+            timeout=5,
+        ).status_code == 401
+        print("  [OK] Report Service từ chối yêu cầu thiếu token hoặc token sai")
 
         print("\n[4a] POST localhost:8003/reports/orders ...")
-        ro_resp = requests.post(
+        ro_resp = report_session.post(
             f"{REPORT_URL}/reports/orders",
-            json={
-                "order_id": order_id,
-                "order_code": order["order_code"],
-                "customer_name": order["customer_name"],
-                "customer_email": order["customer_email"],
-                "status": "COMPLETED",
-                "items": report_items,
-            },
+            json={"order_id": order_id},
         )
         assert ro_resp.status_code == 201, ro_resp.text
         order_report = ro_resp.json()
@@ -189,31 +181,31 @@ def run_workflow_test() -> bool:
         print(f"  [OK] Đã lưu báo cáo đơn #{order_report_id} ({order_report['report_code']}), lợi nhuận = {Decimal(order_report['profit']):,.0f} đ")
 
         # Xác minh chống trùng lặp báo cáo cho cùng 1 order_id
-        dup_resp = requests.post(
+        dup_resp = report_session.post(
             f"{REPORT_URL}/reports/orders",
-            json={"order_id": order_id, "items": report_items},
+            json={"order_id": order_id},
         )
         assert dup_resp.status_code == 409, f"Expected 409 on duplicate order_id, got {dup_resp.status_code}"
         print("  [OK] Chống trùng lặp báo cáo cùng order_id (409 Conflict)")
 
         print("\n[4b] POST localhost:8003/reports/products ...")
-        rp_resp = requests.post(f"{REPORT_URL}/reports/products", json=report_items)
+        rp_resp = report_session.post(f"{REPORT_URL}/reports/products", json={"order_id": order_id})
         assert rp_resp.status_code == 201, rp_resp.text
         assert rp_resp.json()["count"] == 2
         print("  [OK] Đã ghi nhận/cộng dồn báo cáo sản phẩm cho 2 mặt hàng")
 
         # 5. Bước 5: Thống kê bán hàng (GET /reports/orders, /orders/:id, /products, /products/:id)
         print("\n[5] Kiểm tra bộ 4 API Thống kê bán hàng...")
-        g_orders = requests.get(f"{REPORT_URL}/reports/orders")
+        g_orders = report_session.get(f"{REPORT_URL}/reports/orders")
         assert g_orders.status_code == 200 and g_orders.json()["count"] >= 1
 
-        g_order_detail = requests.get(f"{REPORT_URL}/reports/orders/{order_report_id}")
+        g_order_detail = report_session.get(f"{REPORT_URL}/reports/orders/{order_report_id}")
         assert g_order_detail.status_code == 200 and g_order_detail.json()["id"] == order_report_id
 
-        g_prods = requests.get(f"{REPORT_URL}/reports/products")
+        g_prods = report_session.get(f"{REPORT_URL}/reports/products")
         assert g_prods.status_code == 200 and g_prods.json()["count"] >= 2
 
-        g_prod_detail = requests.get(f"{REPORT_URL}/reports/products/{p1['id']}")
+        g_prod_detail = report_session.get(f"{REPORT_URL}/reports/products/{p1['id']}")
         assert g_prod_detail.status_code == 200 and g_prod_detail.json()["product_id"] == p1["id"]
         print(
             f"  [OK] GET /reports/orders ({g_orders.json()['count']} đơn), "

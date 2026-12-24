@@ -111,12 +111,17 @@
   }
 
   // ---------- Core API Caller + Live Trace ----------
+  let reportToken = "";
+
   async function apiCall(method, url, body = null, stepLabel = "") {
     const started = performance.now();
     const opts = {
       method,
       headers: { Accept: "application/json" },
     };
+    if (reportToken && new URL(url).origin === new URL(state.config.reportUrl).origin) {
+      opts.headers.Authorization = `Bearer ${reportToken}`;
+    }
     if (body !== null) {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(body);
@@ -845,14 +850,7 @@
     const orderReport = await apiCall(
       "POST",
       `${state.config.reportUrl}/reports/orders`,
-      {
-        order_id: order.id,
-        order_code: order.order_code,
-        customer_name: order.customer_name,
-        customer_email: order.customer_email,
-        status: order.status,
-        items: fin.reportItems,
-      },
+      { order_id: order.id },
       `Bước 4.1: Tạo báo cáo đơn hàng #${order.id}`
     );
 
@@ -860,7 +858,7 @@
     const productReport = await apiCall(
       "POST",
       `${state.config.reportUrl}/reports/products`,
-      { items: fin.reportItems },
+      { order_id: order.id },
       `Bước 4.2: Cập nhật báo cáo ${fin.reportItems.length} sản phẩm`
     );
 
@@ -1327,15 +1325,18 @@
       document.getElementById("cfg-product-url").value = state.config.productUrl;
       document.getElementById("cfg-order-url").value = state.config.orderUrl;
       document.getElementById("cfg-report-url").value = state.config.reportUrl;
+      document.getElementById("cfg-report-token").value = reportToken;
       openModal("modal-settings");
     });
     document.getElementById("btn-reset-settings").addEventListener("click", () => {
       document.getElementById("cfg-product-url").value = DEFAULT_CONFIG.productUrl;
       document.getElementById("cfg-order-url").value = DEFAULT_CONFIG.orderUrl;
       document.getElementById("cfg-report-url").value = DEFAULT_CONFIG.reportUrl;
+      document.getElementById("cfg-report-token").value = "";
     });
     document.getElementById("settings-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      reportToken = document.getElementById("cfg-report-token").value.trim();
       saveConfig({
         productUrl: document.getElementById("cfg-product-url").value.trim(),
         orderUrl: document.getElementById("cfg-order-url").value.trim(),

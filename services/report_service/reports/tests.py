@@ -1,11 +1,63 @@
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 from django.test import TestCase
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from reports.client import ExternalServiceError
-from reports.models import ReportSnapshot, ReportType
+from reports.models import OrderReport, ProductReport, ReportSnapshot, ReportType
+
+
+class WorkflowReportingTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(user=SimpleNamespace(is_authenticated=True))
+
+    @patch("reports.views.ProductServiceClient.list_products")
+    @patch("reports.views.OrderServiceClient.get_order")
+    def test_create_reports_from_order_service(self, get_order, list_products):
+        get_order.return_value = {
+            "order_code": "ORD-42",
+            "customer_name": "Khách kiểm thử",
+            "customer_email": "test@example.com",
+            "status": "COMPLETED",
+            "items": [{
+                "product_id": 7,
+                "product_name": "Sản phẩm thử",
+                "quantity": 2,
+                "unit_price": "12.50",
+                "unit_cost": "8.25",
+            }],
+        }
+        list_products.return_value = [{"id": 7, "sku": "SKU-7", "stock_quantity": 3}]
+        order = self.client.post("/reports/orders", {"order_id": 42, "items": []}, format="json")
+        self.assertEqual(order.status_code, 201)
+        self.assertEqual(order.data["order_code"], "ORD-42")
+        self.assertEqual(order.data["revenue"], "25.00")
+        self.assertEqual(order.data["cost"], "16.50")
+        self.assertEqual(order.data["profit"], "8.50")
+
+        product = self.client.post("/reports/products", {"order_id": 42}, format="json")
+        self.assertEqual(product.status_code, 201)
+        row = product.data["reports"][0]
+        self.assertEqual(row["total_sold"], 2)
+        self.assertEqual(row["profit"], "8.50")
+        self.assertEqual(row["sku"], "SKU-7")
+        self.assertEqual(row["current_stock"], 3)
+        self.assertEqual(get_order.call_count, 2)
+
+    def test_delete_report_endpoints(self):
+        order = OrderReport.objects.create(order_id=42)
+        ProductReport.objects.create(product_id=7)
+        urls = (f"/reports/orders/{order.pk}", "/reports/products/7")
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertEqual(APIClient().delete(url).status_code, 401)
+                self.assertEqual(self.client.get(url).status_code, 200)
+                self.assertEqual(self.client.delete(url).status_code, 204)
+                self.assertEqual(self.client.get(url).status_code, 404)
+                self.assertEqual(self.client.delete(url).status_code, 404)
 
 MOCK_PRODUCTS = [
     {
@@ -79,6 +131,7 @@ MOCK_ORDERS = [
 class ReportServiceUnitTests(TestCase):
     def setUp(self):
         self.client = APIClient()
+        self.client.force_authenticate(user=SimpleNamespace(is_authenticated=True))
 
     @patch("reports.services.OrderServiceClient.list_orders", return_value=MOCK_ORDERS)
     @patch("reports.services.ProductServiceClient.list_products", return_value=MOCK_PRODUCTS)

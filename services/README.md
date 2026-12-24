@@ -31,11 +31,18 @@ Hệ thống hỗ trợ đầy đủ 5 bước quy trình bán hàng qua Postman
 3. **Cập nhật trạng thái sau thanh toán & vận chuyển**:
    - `PUT http://localhost:8002/orders/:id` — `{"status": "completed"}`
 4. **Tạo báo cáo đơn hàng và sản phẩm**:
-   - `POST http://localhost:8003/reports/orders` — danh sách `{product_id, total_sold, revenue, cost}` (có thể kèm `order_id`, `order_code`, `customer_name`, `customer_email`)
-   - `POST http://localhost:8003/reports/products` — danh sách `{product_id, total_sold, revenue, cost}`
+   - `POST http://localhost:8003/reports/orders` — `{"order_id": 1}`. Report Service lấy chi tiết đơn và tính doanh thu, giá vốn, lợi nhuận từ các dòng hàng đã lưu.
+   - `POST http://localhost:8003/reports/products` — `{"order_id": 1}`. Report Service lấy dòng hàng từ Order Service và thông tin sản phẩm, tồn kho từ Product Service.
+   - Có thể tiếp tục gửi danh sách `{product_id, total_sold, revenue, cost}` cho luồng nhập báo cáo của bài 6. Khi có `order_id`, số liệu lấy theo dữ liệu đã lưu ở Order Service.
 5. **Thống kê bán hàng**:
    - `GET http://localhost:8003/reports/orders` & `GET http://localhost:8003/reports/orders/:id`
    - `GET http://localhost:8003/reports/products` & `GET http://localhost:8003/reports/products/:id`
+
+### Xác thực và xóa báo cáo (bài 5)
+
+- Chạy ứng dụng xác thực bài 2 trên cổng `8004` (ví dụ `python manage.py runserver 127.0.0.1:8004` sau khi cấu hình CSDL và thiết lập Django của ứng dụng). Nếu dùng địa chỉ khác, đặt `AUTH_SERVICE_USER_URL` cho Report Service thành URL đầy đủ của `/api/users/me/`.
+- Đăng nhập bằng `POST /api/auth/login/` của bài 2 và dùng giá trị `access` trong header `Authorization: Bearer <access>` khi gọi API báo cáo. Web Client nhận token qua **Cấu hình cổng dịch vụ** và giữ token trong bộ nhớ của trang. Swagger nhận token qua **Authorize**.
+- `DELETE /reports/orders/:id` dùng ID bản ghi báo cáo đơn hàng. `DELETE /reports/products/:id` dùng ID sản phẩm trong báo cáo. Xóa thành công trả `204`. Báo cáo không tồn tại trả `404`.
 
 ---
 
@@ -118,6 +125,13 @@ python services/seed_data.py
 ```
 
 ### Bước 2: Chạy kiểm thử tích hợp tự động (End-to-End SOA Test)
+
+Chạy dịch vụ xác thực bài 2 và đặt biến môi trường `REPORT_ACCESS_TOKEN` bằng access token của tài khoản kiểm thử. Hai script tích hợp tự khởi động Product, Order và Report Service. Chạy trên CSDL thử vì script tạo đơn và báo cáo.
+
+Kiểm thử riêng các API báo cáo với CSDL thử tự động của Django:
+```bash
+python services/report_service/manage.py test reports
+```
 Kiểm thử toàn bộ quy trình bán hàng mới (5 bước + Swagger UI + CORS):
 ```bash
 python services/test_sales_workflow.py

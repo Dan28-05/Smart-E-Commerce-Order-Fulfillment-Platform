@@ -3,16 +3,18 @@ from django.db import transaction
 from django.shortcuts import get_object_or_404
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiExample, OpenApiParameter, extend_schema
+from rest_framework.exceptions import ValidationError
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from reports.client import ExternalServiceError, ProductServiceClient
+from reports.client import ExternalServiceError, OrderServiceClient, ProductServiceClient
 from reports.models import OrderReport, ProductReport, ReportSnapshot, ReportType
 from reports.serializers import (
     GenerateSnapshotInputSerializer,
     OrderReportCreateSerializer,
     OrderReportSerializer,
+    OrderReportSourceSerializer,
     ProductReportCreateSerializer,
     ProductReportSerializer,
     ReportItemInputSerializer,
@@ -24,6 +26,39 @@ from reports.services import (
     build_summary_report,
     save_report_snapshot,
 )
+
+
+def _load_report_input(request_data, serializer_cls):
+    if not isinstance(request_data, dict) or request_data.get("order_id") is None:
+        return _extract_report_items(request_data, serializer_cls)
+
+    selector = OrderReportSourceSerializer(data=request_data)
+    selector.is_valid(raise_exception=True)
+    order_id = selector.validated_data["order_id"]
+    try:
+        order = OrderServiceClient().get_order(order_id)
+    except ExternalServiceError as exc:
+        return None, None, Response({"error": exc.message}, status=exc.status_code)
+
+    if not order["items"]:
+        raise ValidationError({"order_id": "Đơn hàng chưa có sản phẩm."})
+    items = [
+        {
+            "product_id": item["product_id"],
+            "product_name": item["product_name"],
+            "total_sold": item["quantity"],
+            "revenue": Decimal(item["unit_price"]) * item["quantity"],
+            "cost": Decimal(item["unit_cost"]) * item["quantity"],
+        }
+        for item in order["items"]
+    ]
+    return {
+        "order_id": order_id,
+        "order_code": order["order_code"],
+        "customer_name": order["customer_name"],
+        "customer_email": order["customer_email"],
+        "status": order["status"],
+    }, items, None
 
 
 def _should_save(request) -> bool:
@@ -160,7 +195,7 @@ class WorkflowOrderReportListCreateView(APIView):
         ],
     )
     def post(self, request):
-        meta, raw_items, err_resp = _extract_report_items(request.data, OrderReportCreateSerializer)
+        meta, raw_items, err_resp = _load_report_input(request.data, OrderReportCreateSerializer)
         if err_resp is not None:
             return err_resp
 
@@ -232,19 +267,24 @@ class WorkflowOrderReportDetailView(APIView):
     - GET /reports/orders/<id>: Tìm theo ID báo cáo (pk) hoặc order_id.
     """
 
+    @staticmethod
+    def get_report(report_id):
+        report = OrderReport.objects.filter(pk=report_id).first()
+        if report is not None:
+            return report
+        return get_object_or_404(OrderReport, order_id=report_id)
+
+    @extend_schema(summary="Xóa báo cáo đơn hàng", responses={204: None})
+    def delete(self, request, report_id):
+        get_object_or_404(OrderReport, pk=report_id).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     @extend_schema(
         summary="Xem chi tiết báo cáo đơn hàng (GET /reports/orders/{id})",
         responses=OrderReportSerializer,
     )
     def get(self, request, report_id):
-        report = OrderReport.objects.filter(pk=report_id).first()
-        if report is None:
-            report = OrderReport.objects.filter(order_id=report_id).first()
-        if report is None:
-            return Response(
-                {"error": f"Không tìm thấy báo cáo đơn hàng với ID #{report_id}."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        report = self.get_report(report_id)
         return Response(OrderReportSerializer(report).data, status=status.HTTP_200_OK)
 
 
@@ -333,7 +373,7 @@ class WorkflowProductReportListCreateView(APIView):
         ],
     )
     def post(self, request):
-        _, raw_items, err_resp = _extract_report_items(request.data, ProductReportCreateSerializer)
+        _, raw_items, err_resp = _load_report_input(request.data, ProductReportCreateSerializer)
         if err_resp is not None:
             return err_resp
 
@@ -396,19 +436,24 @@ class WorkflowProductReportDetailView(APIView):
     - GET /reports/products/<id>: Tìm theo product_id (ưu tiên) hoặc ID bản ghi báo cáo (pk).
     """
 
+    @staticmethod
+    def get_report(report_id):
+        report = ProductReport.objects.filter(product_id=report_id).first()
+        if report is not None:
+            return report
+        return get_object_or_404(ProductReport, pk=report_id)
+
+    @extend_schema(summary="Xóa báo cáo sản phẩm", responses={204: None})
+    def delete(self, request, report_id):
+        get_object_or_404(ProductReport, product_id=report_id).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
     @extend_schema(
         summary="Xem chi tiết báo cáo sản phẩm (GET /reports/products/{id})",
         responses=ProductReportSerializer,
     )
     def get(self, request, report_id):
-        report = ProductReport.objects.filter(product_id=report_id).first()
-        if report is None:
-            report = ProductReport.objects.filter(pk=report_id).first()
-        if report is None:
-            return Response(
-                {"error": f"Không tìm thấy báo cáo sản phẩm với ID #{report_id}."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+        report = self.get_report(report_id)
 
         data = ProductReportSerializer(report).data
         product_map = _fetch_product_map_soft()

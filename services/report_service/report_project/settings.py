@@ -79,12 +79,18 @@ STATIC_URL = "static/"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": ["reports.authentication.AuthServiceAuthentication"],
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
         "rest_framework.renderers.BrowsableAPIRenderer",
     ],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
+
+AUTH_SERVICE_USER_URL = os.environ.get(
+    "AUTH_SERVICE_USER_URL", "http://127.0.0.1:8004/api/users/me/"
+)
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "Report & Analytics Service API (Port 8003)",

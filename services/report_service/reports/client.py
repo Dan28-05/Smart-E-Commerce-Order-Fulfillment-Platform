@@ -45,6 +45,18 @@ class OrderServiceClient:
         self.base_url = (base_url or configured).rstrip("/")
         self.timeout = timeout
 
+    def get_order(self, order_id: int) -> Dict[str, Any]:
+        try:
+            response = requests.get(f"{self.base_url}/{order_id}/", timeout=self.timeout)
+            if response.status_code == 404:
+                raise ExternalServiceError(f"Không tìm thấy đơn hàng #{order_id}.", 404)
+            response.raise_for_status()
+            return response.json()
+        except requests.Timeout as exc:
+            raise ExternalServiceError("Quá thời gian chờ Order Service.", 504) from exc
+        except (requests.RequestException, ValueError) as exc:
+            raise ExternalServiceError("Không đọc được đơn hàng từ Order Service.", 503) from exc
+
     def list_orders(self, status_filter: Optional[str] = None) -> List[Dict[str, Any]]:
         url = f"{self.base_url}/"
         params = {}

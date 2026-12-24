@@ -30,6 +30,12 @@ def wait_for_service(url, name, max_retries=15):
     return False
 
 def run_integration_test():
+    report_session = requests.Session()
+    token = os.environ.get("REPORT_ACCESS_TOKEN")
+    if not token:
+        print("Cần đặt REPORT_ACCESS_TOKEN bằng access token của dịch vụ bài 2.")
+        return False
+    report_session.headers["Authorization"] = f"Bearer {token}"
     base_dir = os.path.dirname(os.path.abspath(__file__))
     product_dir = os.path.join(base_dir, "product_service")
     order_dir = os.path.join(base_dir, "order_service")
@@ -220,7 +226,7 @@ def run_integration_test():
 
         # 12. Kiểm tra Dịch vụ Báo cáo (Report Service - Port 8003)
         print("\n1️⃣2️⃣ [Report Service] Thống kê tồn kho, đã bán, doanh thu, chi phí, lợi nhuận...")
-        sum_resp = requests.get(f"{REPORT_URL}/api/reports/summary/")
+        sum_resp = report_session.get(f"{REPORT_URL}/api/reports/summary/")
         assert sum_resp.status_code == 200, f"Lỗi summary report: {sum_resp.text}"
         summary = sum_resp.json()
         assert float(summary["total_revenue"]) > 0
@@ -234,15 +240,15 @@ def run_integration_test():
             f"Lợi nhuận={float(summary['total_profit']):,.0f} đ"
         )
 
-        prod_rep = requests.get(f"{REPORT_URL}/api/reports/products/")
+        prod_rep = report_session.get(f"{REPORT_URL}/api/reports/products/")
         assert prod_rep.status_code == 200
         print(f"  ✅ Báo cáo theo sản phẩm: {len(prod_rep.json()['products'])} sản phẩm")
 
-        ord_rep = requests.get(f"{REPORT_URL}/api/reports/orders/")
+        ord_rep = report_session.get(f"{REPORT_URL}/api/reports/orders/")
         assert ord_rep.status_code == 200
         print(f"  ✅ Báo cáo theo đơn hàng: {len(ord_rep.json()['orders'])} đơn hàng hợp lệ")
 
-        snap_resp = requests.post(
+        snap_resp = report_session.post(
             f"{REPORT_URL}/api/reports/snapshots/generate/",
             json={"report_type": "SUMMARY"},
         )
