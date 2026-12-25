@@ -91,6 +91,7 @@ def check_coordinated_checkout(products):
     assert after.status_code == 200, after.text
     assert {order["id"] for order in after.json()} == {order["id"] for order in before.json()}
     print("  [OK] Hết kho sau khi đã trừ một phần: hoàn kho và không lưu đơn lỗi")
+    return order["id"]
 
 
 def run_workflow_test() -> bool:
@@ -153,7 +154,7 @@ def run_workflow_test() -> bool:
         assert p1_stock_before >= 2 and p2_stock_before >= 1, "Tồn kho mẫu không đủ để test"
         print(f"  [OK] Chọn SP1 #{p1['id']} ({p1['name']}, tồn={p1_stock_before}) & SP2 #{p2['id']} ({p2['name']}, tồn={p2_stock_before})")
         print("\n[Checkout SOA] Kiểm tra đặt hàng một lần trước luồng demo...")
-        check_coordinated_checkout((p1, p2))
+        deleted_order_id = check_coordinated_checkout((p1, p2))
 
         # 2a. Bước 2: Tạo đơn hàng (POST /orders) chỉ với customer_name & customer_email
         print("\n[2a] POST localhost:8002/orders ...")
@@ -225,15 +226,31 @@ def run_workflow_test() -> bool:
         ).status_code == 401
         print("  [OK] Report Service từ chối yêu cầu thiếu token hoặc token sai")
 
+        orders_report_url = f"{REPORT_URL}/reports/orders"
+        products_report_url = f"{REPORT_URL}/reports/products"
+        for url in (orders_report_url, products_report_url):
+            unauthorized = requests.post(url, json={"order_id": order_id}, timeout=5)
+            assert unauthorized.status_code == 401, unauthorized.text
+            missing_order = report_session.post(url, json={"order_id": deleted_order_id}, timeout=10)
+            assert missing_order.status_code == 404, missing_order.text
+        print("  [OK] Cả hai API tạo báo cáo yêu cầu token và trả 404 khi Order Service không tìm thấy đơn")
+
+        # Dữ liệu khác với đơn đã lưu để xác minh nguồn số liệu của Report Service.
+        report_payload = {
+            "order_id": order_id,
+            "items": [{"product_id": p1["id"], "total_sold": 999, "revenue": "1.00", "cost": "0.00"}],
+        }
         print("\n[4a] POST localhost:8003/reports/orders ...")
         ro_resp = report_session.post(
-            f"{REPORT_URL}/reports/orders",
-            json={"order_id": order_id},
+            orders_report_url,
+            json=report_payload,
         )
         assert ro_resp.status_code == 201, ro_resp.text
         order_report = ro_resp.json()
         order_report_id = order_report["id"]
         expected_cost = cost_price1 * qty1 + cost_price2 * qty2
+        assert order_report["order_id"] == order_id
+        assert order_report["total_sold"] == qty1 + qty2
         assert Decimal(order_report["revenue"]) == expected_total
         assert Decimal(order_report["cost"]) == expected_cost
         assert Decimal(order_report["profit"]) == expected_total - expected_cost
@@ -248,10 +265,25 @@ def run_workflow_test() -> bool:
         print("  [OK] Chống trùng lặp báo cáo cùng order_id (409 Conflict)")
 
         print("\n[4b] POST localhost:8003/reports/products ...")
-        rp_resp = report_session.post(f"{REPORT_URL}/reports/products", json={"order_id": order_id})
+        old_reports = report_session.get(products_report_url, timeout=10)
+        assert old_reports.status_code == 200, old_reports.text
+        products_before = {row["product_id"]: row for row in old_reports.json()["reports"]}
+        rp_resp = report_session.post(products_report_url, json=report_payload, timeout=10)
         assert rp_resp.status_code == 201, rp_resp.text
-        assert rp_resp.json()["count"] == 2
-        print("  [OK] Đã ghi nhận/cộng dồn báo cáo sản phẩm cho 2 mặt hàng")
+        product_reports = {row["product_id"]: row for row in rp_resp.json()["reports"]}
+        assert set(product_reports) == {p1["id"], p2["id"]}
+        for product, quantity, unit_price, unit_cost in (
+            (p1, qty1, unit_price1, cost_price1),
+            (p2, qty2, unit_price2, cost_price2),
+        ):
+            previous = products_before.get(product["id"], {})
+            current = product_reports[product["id"]]
+            assert current["total_sold"] - previous.get("total_sold", 0) == quantity
+            assert Decimal(current["revenue"]) - Decimal(previous.get("revenue", "0")) == unit_price * quantity
+            assert Decimal(current["cost"]) - Decimal(previous.get("cost", "0")) == unit_cost * quantity
+            assert Decimal(current["profit"]) == Decimal(current["revenue"]) - Decimal(current["cost"])
+            assert current["current_stock"] == product["stock_quantity"] - quantity
+        print("  [OK] Báo cáo dùng số liệu Order Service và tồn kho thực tế từ Product Service")
 
         # 5. Bước 5: Thống kê bán hàng (GET /reports/orders, /orders/:id, /products, /products/:id)
         print("\n[5] Kiểm tra bộ 4 API Thống kê bán hàng...")
@@ -276,6 +308,22 @@ def run_workflow_test() -> bool:
         # Khôi phục lại tồn kho ban đầu để DB sạch đẹp cho demo
         requests.put(f"{PRODUCT_URL}/products/{p1['id']}", json={"stock_quantity": p1_stock_before})
         requests.put(f"{PRODUCT_URL}/products/{p2['id']}", json={"stock_quantity": p2_stock_before})
+
+        print("\n[SOA] Dừng Order Service và kiểm tra các service còn lại...")
+        order_process = procs[1]
+        order_process.terminate()
+        order_process.wait(timeout=5)
+
+        products_after_shutdown = requests.get(f"{PRODUCT_URL}/products", timeout=5)
+        assert products_after_shutdown.status_code == 200, products_after_shutdown.text
+        saved_report = report_session.get(f"{orders_report_url}/{order_report_id}", timeout=10)
+        assert saved_report.status_code == 200, saved_report.text
+        assert saved_report.json()["order_id"] == order_id
+
+        blocked_report = report_session.post(products_report_url, json={"order_id": order_id}, timeout=10)
+        assert blocked_report.status_code == 503, blocked_report.text
+        print("  [OK] Product Service và báo cáo đã lưu vẫn truy cập được khi Order Service dừng")
+        print("  [OK] Tạo báo cáo mới qua Order Service đang dừng trả 503")
 
         print("\n============================================================")
         print("  PASS 100%: TOÀN BỘ QUY TRÌNH BÁN HÀNG SOA + SWAGGER + CORS")
